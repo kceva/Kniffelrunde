@@ -160,6 +160,18 @@ header.top{
 @media (prefers-reduced-motion:reduce){.stage.idle .cupWrap,.stage.shaking .cupWrap{animation:none}}
 .handBox{text-align:center}
 .handName{font-size:2.8rem;font-weight:900;margin:8px 0 18px;word-break:break-word}
+.histBtn{display:block;margin:6px 12px 0;padding:8px 0;min-height:44px;font-size:1.15rem;font-weight:700}
+.hcard{background:#fff;border:3px solid var(--line);border-radius:14px;margin:10px 0;overflow:hidden}
+.htitle{font-size:1.15rem;font-weight:800;padding:10px 14px;background:#efe8d8}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-top:2px solid var(--line);font-size:1.35rem}
+.hrow:first-child{border-top:none}
+.htitle + .hrow{border-top:none}
+.hrow.top{background:#fff3bf}
+.hn{font-weight:800;flex:1;min-width:0;overflow-wrap:anywhere}
+.hn small{display:block;font-size:.95rem;font-weight:500;color:var(--muted)}
+.hv{text-align:right;white-space:nowrap}
+.hv b{font-size:1.6rem}
+.hv small{display:block;font-size:.95rem;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -227,6 +239,7 @@ header.top{
 <!-- ===== Spiel ===== -->
 <main id="game" hidden>
   <div class="strip" id="strip"></div>
+  <button class="linkBtn histBtn" id="histBtn" data-act="hist" hidden></button>
   <div id="live">
     <div class="mine" id="liveMine" hidden></div>
     <div class="live" id="liveOther" hidden>
@@ -261,6 +274,7 @@ header.top{
     <div id="mBtns"></div>
   </div>
 </div>
+<div id="histOv" class="overlay" hidden></div>
 <div id="toast" class="toast" aria-live="polite" hidden></div>
 
 <script>
@@ -512,7 +526,7 @@ let isLocal = false, handTurn = -1;   // „Alle an einem Handy“
 
 function freshState(){
   return {phase:'lobby', players:[], cur:0, dice:[0,0,0,0,0], held:[false,false,false,false,false],
-          rolls:0, ev:{n:0}, turnN:0, round:0, seq:0, sid:rid(6)};
+          rolls:0, ev:{n:0}, turnN:0, round:0, seq:0, sid:rid(6), history:[]};
 }
 const curPlayer = () => (S && S.players[S.cur]) || null;
 const isMyTurn = () => !!S && S.phase === 'playing' && !!curPlayer() && curPlayer().id === myId;
@@ -557,6 +571,9 @@ function nextTurn(){
     if(!p.gone && !isDone(p)){ S.cur = idx; return; }
   }
   S.phase = 'ended';
+  S.history = S.history || [];
+  S.history.push({r:S.round, t:Date.now(), res:S.players.map(p => ({n:p.name, s:totals(p.scores).total, g:!!p.gone}))});
+  if(S.history.length > 30) S.history.shift();
   emit('end');
 }
 function hostAction(pid, a){
@@ -990,7 +1007,7 @@ function renderAll(){
   }
   if(S.phase === 'lobby'){ show('lobby'); renderLobby(); $('panel').hidden = true; $('endOv').hidden = true; setPanelH(0); return; }
   show('game');
-  renderStrip(); renderLive(); renderBlock(); renderPanel(); renderEnd(); renderHand();
+  renderStrip(); renderHistBtn(); renderLive(); renderBlock(); renderPanel(); renderEnd(); renderHand(); renderHist();
 }
 
 function renderStrip(){
@@ -1067,9 +1084,57 @@ function renderEnd(){
   ov.innerHTML = '<div class="endBox"><h1>🏆 ' + winners.join(' & ') + (winners.length > 1 ? ' gewinnen!' : ' gewinnt!') + '</h1>' +
     list.map(x => '<div class="rank' + (x.r === 1 ? ' first' : '') + '"><span class="m">' + medal(x.r) + '</span>' +
       '<span class="nm">' + esc(x.p.name) + (x.p.id === myId && !isLocal ? ' (du)' : '') + '</span><span class="pt">' + x.t + '</span></div>').join('') +
+    ((S.history || []).length >= 2 ? '<h2>Gesamt nach ' + S.history.length + ' Runden</h2>' + overallHTML() +
+      '<button class="btn" data-act="hist">📊 Alle Runden im Detail</button>' : '') +
     '<button class="btn primary" data-act="newRound">🎲 Neue Runde</button>' +
     (isLocal ? '<button class="btn" data-act="menu">📋 Zurück zum Startbildschirm</button></div>'
              : '<button class="btn" data-act="hideEnd">Meinen Block ansehen</button></div>');
+  ov.hidden = false;
+}
+
+/* =========================================================
+   12a. BISHERIGE RUNDEN (Gesamtwertung + jede Runde einzeln)
+   ========================================================= */
+let histOpen = false;
+const medalFor = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r + '.';
+function ranked(res){
+  const list = res.slice().sort((a,b) => b.s - a.s);
+  let rank = 0, prev = null;
+  list.forEach((x,i) => { if(x.s !== prev){ rank = i + 1; prev = x.s; } x.r = rank; });
+  return list;
+}
+function overallHTML(){
+  const agg = {};
+  (S.history || []).forEach(h => ranked(h.res).forEach(x => {
+    const a = agg[x.n] || (agg[x.n] = {n:x.n, wins:0, games:0, sum:0});
+    a.games++; a.sum += x.s; if(x.r === 1) a.wins++;
+  }));
+  const list = Object.values(agg).sort((a,b) => b.wins - a.wins || (b.sum / b.games) - (a.sum / a.games));
+  return '<div class="hcard">' + list.map((a,i) =>
+    '<div class="hrow' + (i === 0 && a.wins ? ' top' : '') + '"><span class="hn">' + esc(a.n) +
+    '<small>Ø ' + Math.round(a.sum / a.games) + ' Punkte · ' + a.games + (a.games === 1 ? ' Runde' : ' Runden') + '</small></span>' +
+    '<span class="hv"><b>' + a.wins + '</b> ' + (a.wins === 1 ? 'Sieg' : 'Siege') + '</span></div>').join('') + '</div>';
+}
+function roundsHTML(){
+  return (S.history || []).slice().reverse().map(h => {
+    const time = new Date(h.t).toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
+    return '<div class="hcard"><div class="htitle">Runde ' + h.r + ' · ' + time + ' Uhr</div>' +
+      ranked(h.res).map(x => '<div class="hrow' + (x.r === 1 ? ' top' : '') + '"><span class="hn">' + medalFor(x.r) + ' ' + esc(x.n) +
+        (x.g ? ' (raus)' : '') + '</span><span class="hv"><b>' + x.s + '</b></span></div>').join('') + '</div>';
+  }).join('');
+}
+function renderHistBtn(){
+  const n = (S.history || []).length, b = $('histBtn');
+  b.hidden = n === 0;
+  b.textContent = '📊 Bisherige Runden (' + n + ')';
+}
+function renderHist(){
+  const ov = $('histOv');
+  if(!histOpen || !S || !(S.history || []).length){ ov.hidden = true; return; }
+  ov.innerHTML = '<div class="endBox"><h1>📊 Bisherige Runden</h1>' +
+    '<h2>Gesamtwertung</h2>' + overallHTML() +
+    '<h2>Runde für Runde</h2>' + roundsHTML() +
+    '<button class="btn primary" data-act="histClose">Schließen</button></div>';
   ov.hidden = false;
 }
 
@@ -1138,6 +1203,8 @@ document.addEventListener('click', e => {
   else if(k === 'hideEnd'){ endHidden = true; renderAll(); }
   else if(k === 'newRound') act({t:'newround'});
   else if(k === 'shake') onShakeBtn();
+  else if(k === 'hist'){ histOpen = true; renderHist(); }
+  else if(k === 'histClose'){ histOpen = false; renderHist(); }
   else if(k === 'menu'){ store.del('kniffel-local'); location.href = location.pathname; }
 });
 function onRoll(){
