@@ -117,7 +117,7 @@ header.top{
   border-top:4px solid var(--ink);box-shadow:0 -6px 20px rgba(0,0,0,.18);
   padding:10px 12px calc(12px + env(safe-area-inset-bottom));
 }
-.hint{text-align:center;font-size:1.2rem;font-weight:700;margin-bottom:8px}
+.hint{text-align:center;font-size:1.15rem;font-weight:700;margin-bottom:2px}
 #rollBtn{font-size:1.8rem;min-height:86px;margin:4px 0 0}
 #rollBtn .cnt{font-size:1.15rem;font-weight:600}
 .doneHint{text-align:center;font-size:1.4rem;font-weight:900;background:var(--yellow);border-radius:14px;padding:16px}
@@ -139,10 +139,10 @@ header.top{
 .toast.big{font-size:2.6rem;background:var(--yellow);color:var(--ink);border:4px solid var(--ink)}
 .linkIn{font-size:1.1rem;padding:12px 14px}
 /* Würfelbereich mit schwarzem Becher */
-.stage{--d:min(17vw,92px);position:relative;display:flex;justify-content:center;align-items:flex-end;gap:2.6vw;padding:calc(var(--d)*.55) 0 1.6em;min-height:calc(var(--d)*1.55 + 1.6em)}
+.stage{--d:min(17vw,92px);position:relative;display:flex;justify-content:center;align-items:flex-end;gap:2.6vw;padding:calc(var(--d)*.25) 0 1.5em;min-height:calc(var(--d)*1.25 + 1.5em)}
 .live .stage{--d:min(13vw,64px)}
 .stage .die{width:var(--d);transition:opacity .2s}
-.cupWrap{position:absolute;left:50%;bottom:1.3em;width:calc(var(--d)*1.3);height:calc(var(--d)*1.56);margin-left:calc(var(--d)*-.65);
+.cupWrap{position:absolute;left:50%;bottom:1.2em;width:calc(var(--d)*1.1);height:calc(var(--d)*1.32);margin-left:calc(var(--d)*-.55);
   transform-origin:50% 90%;opacity:0;pointer-events:none;z-index:3}
 .cup{width:100%;height:100%;display:block;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
 .stage.idle .cupWrap,.stage.shaking .cupWrap,.stage.tipping .cupWrap{opacity:1}
@@ -156,7 +156,7 @@ header.top{
 @keyframes cupShake{0%{transform:translate(-7px,-4px) rotate(-13deg)}50%{transform:translate(7px,-12px) rotate(13deg)}100%{transform:translate(-7px,-4px) rotate(-13deg)}}
 @keyframes cupTip{0%{transform:rotate(0)}55%{transform:translate(-8%,-6%) rotate(-112deg);opacity:1}100%{transform:translate(-14%,-6%) rotate(-118deg);opacity:0}}
 @keyframes rollOut{0%{opacity:0;transform:translate(calc(var(--k)*112%),-70%) rotate(-520deg) scale(.45)}35%{opacity:1}75%{transform:translate(0,-6%) rotate(12deg) scale(1)}100%{opacity:1;transform:none}}
-.shakeBtn{display:block;margin:6px auto 0;min-height:44px;font-size:1.05rem}
+.shakeBtn{display:block;margin:2px auto 0;padding:6px 0 0;min-height:40px;font-size:1rem}
 @media (prefers-reduced-motion:reduce){.stage.idle .cupWrap,.stage.shaking .cupWrap{animation:none}}
 .handBox{text-align:center}
 .handName{font-size:2.8rem;font-weight:900;margin:8px 0 18px;word-break:break-word}
@@ -1027,7 +1027,7 @@ function renderLive(){
   const cur = curPlayer(); if(!cur) return;
   if(cur.id === myId){
     mine.hidden = false;
-    mine.innerHTML = (isLocal ? esc(cur.name) + ' ist dran! 🎲' : 'Du bist dran! 🎲') + '<small>' + (S.rolls === 0 ? (shakeActive() ? 'Becher antippen oder Handy schütteln' : 'Tippe unten auf den Becher') : 'Wurf ' + S.rolls + ' von 3') + '</small>';
+    mine.innerHTML = (isLocal ? esc(cur.name) + ' ist dran! 🎲' : 'Du bist dran! 🎲') + (S.rolls === 0 ? '' : '<small>Wurf ' + S.rolls + ' von 3</small>');   // Anleitung steht unten beim Becher
     return;
   }
   other.hidden = false;
@@ -1061,7 +1061,7 @@ function renderPanel(){
   const pn = $('panel');
   if(!isMyTurn()){ pn.hidden = true; setPanelH(0); return; }
   pn.hidden = false;
-  $('pHint').textContent = S.rolls === 0 ? (shakeActive() ? 'Becher antippen oder Handy schütteln' : 'Becher antippen zum Würfeln')
+  $('pHint').textContent = S.rolls === 0 ? (shakeActive() ? 'Becher antippen oder schütteln' : 'Becher antippen zum Würfeln')
                          : S.rolls < 3 ? 'Würfel antippen = festhalten' : 'Keine Würfe mehr';
   $('pAction').innerHTML = awaitingRoll
     ? '<button class="btn primary" id="rollBtn" disabled>⏳ Wird gewürfelt …</button>'
