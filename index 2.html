@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e6b3f">
+<title>Kniffel – Familienrunde</title>
+<!-- mqtt.js: Nachrichten über öffentliche MQTT-Dienste (HiveMQ & EMQX), funktioniert in jedem Netz -->
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" crossorigin="anonymous"></script>
+<style>
+:root{
+  --bg:#fbf6ea; --ink:#141414; --muted:#555; --line:#d6cdb9;
+  --green:#1e6b3f; --green2:#134d2c; --yellow:#ffd23f; --red:#b3261e;
+  --preview:#6a6a6a;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{font-size:20px}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.3;
+  padding-bottom:calc(var(--panelH,0px) + 28px);
+}
+[hidden]{display:none!important}
+h1{font-size:2.6rem;margin:.2em 0 .3em}
+h2{font-size:1.5rem;margin:1em 0 .4em}
+label{display:block;font-size:1.25rem;font-weight:700;margin:18px 0 8px}
+input{
+  font-size:1.6rem;padding:14px 16px;border:3px solid var(--ink);border-radius:14px;
+  width:100%;background:#fff;color:var(--ink)
+}
+input:focus{outline:4px solid var(--yellow)}
+.btn{
+  display:block;width:100%;font-size:1.35rem;font-weight:800;font-family:inherit;
+  border:3px solid var(--ink);border-radius:16px;padding:14px 18px;min-height:68px;
+  background:#fff;color:var(--ink);cursor:pointer;margin:12px 0;
+}
+.btn.primary{background:var(--green);color:#fff;border-color:var(--green2)}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.45;transform:none}
+.btn.small{font-size:1.05rem;min-height:52px;padding:8px 14px;margin:0;width:auto}
+.linkBtn{background:none;border:none;color:var(--green2);font-size:1.1rem;text-decoration:underline;padding:12px 0;font-family:inherit}
+.lead{font-size:1.3rem}
+.msg{font-size:1.25rem;font-weight:700;color:var(--red);min-height:1.5em}
+.or{text-align:center;font-size:1.2rem;color:var(--muted);margin:10px 0}
+.screen{padding:4px 16px 16px}
+
+/* Kopfzeile – rechts bleibt Platz frei für ein schwebendes Videofenster (WhatsApp Bild-in-Bild) */
+header.top{
+  position:sticky;top:0;z-index:30;background:var(--bg);
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));
+  padding-right:max(36vw,140px);
+  min-height:80px;border-bottom:2px solid var(--line);
+}
+.soundBtn{width:auto;margin:0;min-height:60px;font-size:1.2rem;white-space:nowrap;padding:8px 16px}
+.soundBtn.off{background:#ffe1de;border-color:var(--red);color:var(--red)}
+.roomTag{font-size:1.1rem;font-weight:700;color:var(--muted)}
+
+.net{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 12px;padding:10px 14px;background:#ffe1de;border:3px solid var(--red);border-radius:14px;font-size:1.15rem;font-weight:700}
+
+/* Lobby */
+.codeCard{text-align:center;background:#fff;border:3px solid var(--ink);border-radius:18px;padding:12px;margin-top:12px;font-size:1.2rem;font-weight:700}
+.bigCode{font-size:4rem;letter-spacing:.15em;font-weight:900}
+.plist{list-style:none;padding:0;margin:0}
+.plist li{font-size:1.5rem;font-weight:700;background:#fff;border:2px solid var(--line);border-radius:12px;padding:12px 16px;margin:8px 0}
+.small{font-size:1rem;color:var(--muted);word-break:break-all}
+
+/* Mitspielenden-Leiste */
+.strip{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px 0}
+.chip{flex:1 1 28%;min-width:100px;border:3px solid var(--line);border-radius:14px;padding:6px 10px;background:#fff}
+.chip .n{font-weight:700;font-size:1.05rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip .p{font-size:1.6rem;font-weight:900}
+.chip.cur{background:var(--yellow);border:4px solid var(--ink)}
+.chip.off{opacity:.5}
+
+/* Live-Anzeige / Hinweise */
+.live{margin:10px 12px;padding:10px 12px;border:3px solid var(--ink);border-radius:16px;background:#fff6d1}
+.liveHead{font-size:1.3rem;margin-bottom:6px}
+.mine{margin:10px 12px;padding:14px;border-radius:16px;background:var(--green);color:#fff;font-size:1.6rem;font-weight:900;text-align:center}
+.mine small{display:block;font-size:1.1rem;font-weight:600}
+.endBanner{margin:10px 12px}
+
+/* Würfel */
+.dice{display:flex;justify-content:center;gap:2.6vw;padding-bottom:1.6em}
+.die{width:min(17vw,92px);aspect-ratio:1/1;border:none;background:none;padding:0;position:relative;cursor:pointer}
+.die svg{width:100%;height:100%;display:block}
+.die .face{fill:#fff;stroke:#141414;stroke-width:5}
+.die circle{fill:#141414}
+.die.held .face{fill:#ffe27a;stroke:#9a6b00;stroke-width:9}
+.die.held::after{content:"FEST";position:absolute;left:0;right:0;bottom:-1.35em;text-align:center;font-weight:900;font-size:.95rem;color:#7a5600}
+.die.rolling svg{animation:shake .14s infinite}
+.live .die{width:min(13vw,64px);cursor:default}
+.live .die.held::after{font-size:.75rem}
+@keyframes shake{0%{transform:rotate(-10deg) translateY(-3px)}50%{transform:rotate(10deg) translateY(3px)}100%{transform:rotate(-10deg) translateY(-3px)}}
+
+/* Kniffelblock */
+.blockTitle{margin:16px 12px 0;font-size:1.3rem;font-weight:800}
+.block{background:#fff;border:3px solid var(--ink);border-radius:18px;overflow:hidden;margin:8px 12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;min-height:78px;border-bottom:2px solid var(--line)}
+.row:last-child{border-bottom:none}
+.row .lab{font-size:1.5rem;font-weight:800}
+.row .sub{display:block;font-size:.95rem;font-weight:500;color:var(--muted)}
+.row .val{font-size:2.1rem;font-weight:900;min-width:2.6ch;text-align:right}
+.row.can{cursor:pointer;background:#f1faf3}
+.row.can:active{background:#cdebd6}
+.row.can .val{color:var(--preview);font-weight:600;border:3px dashed #a5a5a5;border-radius:12px;padding:0 10px}
+.row.filled{background:#fafafa}
+.row.sum{background:#efe8d8;min-height:64px}
+.row.sum .lab{font-size:1.25rem}
+.row.sum .val{font-size:1.7rem}
+.row.total{background:var(--ink);color:#fff}
+.row.total .val{font-size:2.6rem}
+
+/* Würfel-Bedienfeld unten */
+#panel{
+  position:fixed;left:0;right:0;bottom:0;z-index:20;background:#fff;
+  border-top:4px solid var(--ink);box-shadow:0 -6px 20px rgba(0,0,0,.18);
+  padding:10px 12px calc(12px + env(safe-area-inset-bottom));
+}
+.hint{text-align:center;font-size:1.2rem;font-weight:700;margin-bottom:8px}
+#rollBtn{font-size:1.8rem;min-height:86px;margin:4px 0 0}
+#rollBtn .cnt{font-size:1.15rem;font-weight:600}
+.doneHint{text-align:center;font-size:1.4rem;font-weight:900;background:var(--yellow);border-radius:14px;padding:16px}
+
+/* Overlays */
+.overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.mbox{background:#fff;border-radius:20px;border:4px solid var(--ink);padding:18px;width:100%;max-width:520px}
+.mbox h2{margin-top:0;font-size:1.7rem}
+.mbox p{font-size:1.3rem}
+.endBox{background:#fff;border-radius:22px;border:4px solid var(--ink);padding:18px;width:100%;max-width:560px;margin:auto}
+.endBox h1{text-align:center;font-size:2.2rem}
+.rank{display:flex;align-items:center;gap:12px;font-size:1.6rem;font-weight:800;padding:12px;border-bottom:2px solid var(--line)}
+.rank .m{font-size:2rem;min-width:1.8em;text-align:center}
+.rank .nm{flex:1;overflow:hidden;text-overflow:ellipsis}
+.rank .pt{font-size:2rem;font-weight:900}
+.rank.first{background:#fff3bf;border-radius:14px;font-size:1.9rem}
+
+.toast{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:60;background:var(--ink);color:#fff;font-size:1.4rem;font-weight:800;padding:16px 22px;border-radius:16px;max-width:90vw;text-align:center;pointer-events:none;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.toast.big{font-size:2.6rem;background:var(--yellow);color:var(--ink);border:4px solid var(--ink)}
+.linkIn{font-size:1.1rem;padding:12px 14px}
+/* Würfelbereich mit schwarzem Becher */
+.stage{--d:min(17vw,92px);position:relative;display:flex;justify-content:center;align-items:flex-end;gap:2.6vw;padding:calc(var(--d)*.55) 0 1.6em;min-height:calc(var(--d)*1.55 + 1.6em)}
+.live .stage{--d:min(13vw,64px)}
+.stage .die{width:var(--d);transition:opacity .2s}
+.cupWrap{position:absolute;left:50%;bottom:1.3em;width:calc(var(--d)*1.3);height:calc(var(--d)*1.56);margin-left:calc(var(--d)*-.65);
+  transform-origin:50% 90%;opacity:0;pointer-events:none;z-index:3}
+.cup{width:100%;height:100%;display:block;filter:drop-shadow(0 6px 6px rgba(0,0,0,.35))}
+.stage.idle .cupWrap,.stage.shaking .cupWrap,.stage.tipping .cupWrap{opacity:1}
+.stage.idle .cupWrap{pointer-events:auto;cursor:pointer;animation:cupIdle 2.4s ease-in-out infinite}
+.stage.idle .die{opacity:0}
+.stage.shaking .cupWrap{animation:cupShake .13s linear infinite}
+.stage.tipping .cupWrap{animation:cupTip .55s ease-in forwards}
+.die.incup{opacity:0}
+.die.out{animation:rollOut .55s cubic-bezier(.2,.8,.3,1) both}
+@keyframes cupIdle{0%,100%{transform:rotate(0)}50%{transform:rotate(-3deg)}}
+@keyframes cupShake{0%{transform:translate(-7px,-4px) rotate(-13deg)}50%{transform:translate(7px,-12px) rotate(13deg)}100%{transform:translate(-7px,-4px) rotate(-13deg)}}
+@keyframes cupTip{0%{transform:rotate(0)}55%{transform:translate(-8%,-6%) rotate(-112deg);opacity:1}100%{transform:translate(-14%,-6%) rotate(-118deg);opacity:0}}
+@keyframes rollOut{0%{opacity:0;transform:translate(calc(var(--k)*112%),-70%) rotate(-520deg) scale(.45)}35%{opacity:1}75%{transform:translate(0,-6%) rotate(12deg) scale(1)}100%{opacity:1;transform:none}}
+.shakeBtn{display:block;margin:6px auto 0;min-height:44px;font-size:1.05rem}
+@media (prefers-reduced-motion:reduce){.stage.idle .cupWrap,.stage.shaking .cupWrap{animation:none}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <button class="btn soundBtn" id="soundBtn"></button>
+  <div class="roomTag" id="roomTag"></div>
+</header>
+
+<div id="net" class="net" hidden>
+  <span id="netText">Verbindung unterbrochen</span>
+  <button class="btn small" id="netBtn">🔄 Neu verbinden</button>
+</div>
+
+<!-- ===== Startbildschirm ===== -->
+<main id="start" class="screen">
+  <h1>🎲 Kniffel</h1>
+  <p class="lead" id="inviteInfo" hidden></p>
+  <div id="resumeBox" hidden>
+    <button class="btn primary" id="resumeBtn">▶ Laufendes Spiel fortsetzen</button>
+    <div class="or">– oder –</div>
+  </div>
+  <label for="nameIn">Dein Name</label>
+  <input id="nameIn" maxlength="14" autocomplete="nickname" placeholder="z. B. Oma Inge">
+  <div id="createBox">
+    <button class="btn primary" id="createBtn">➕ Neues Spiel erstellen</button>
+    <div class="or">– Mitspielen? –</div>
+    <p class="lead">Tippe einfach auf den Einladungslink, den du bekommen hast. Oder füge ihn hier ein:</p>
+    <input id="linkIn" class="linkIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Einladungslink einfügen">
+    <button class="btn" id="pasteJoinBtn">✅ Mitspielen</button>
+  </div>
+  <button class="btn primary" id="joinBtn" hidden>✅ Mitspielen</button>
+  <button class="linkBtn" id="otherBtn" hidden>Selbst ein neues Spiel erstellen</button>
+  <p class="msg" id="startMsg" role="status"></p>
+</main>
+
+<!-- ===== Warteraum ===== -->
+<main id="lobby" class="screen" hidden>
+  <div class="codeCard">Raum<div class="bigCode" id="lobbyCode"></div></div>
+  <p class="lead" id="lobbyNet"></p>
+  <div id="inviteBox">
+    <button class="btn primary" id="shareBtn">📤 Einladung teilen</button>
+    <button class="btn" id="waBtn">💬 Per WhatsApp senden</button>
+    <button class="btn" id="copyBtn">📋 Link kopieren</button>
+    <p class="small">🔒 Der Schlüssel steckt im Link. Bitte immer den ganzen Link verschicken.</p>
+  </div>
+  <h2>Mitspielende (<span id="pCount">0</span> von 6)</h2>
+  <ul class="plist" id="plist"></ul>
+  <button class="btn primary" id="startBtn">▶ Spiel starten</button>
+  <p class="lead" id="waitText">Warte, bis das Spiel gestartet wird …</p>
+</main>
+
+<!-- ===== Spiel ===== -->
+<main id="game" hidden>
+  <div class="strip" id="strip"></div>
+  <div id="live">
+    <div class="mine" id="liveMine" hidden></div>
+    <div class="live" id="liveOther" hidden>
+      <div class="liveHead" id="liveHead"></div>
+      <div class="stage" id="liveStage"></div>
+      <div id="liveSkip"></div>
+    </div>
+    <div class="endBanner" id="liveEnd" hidden><button class="btn primary" data-act="showEnd">🏆 Rangliste anzeigen</button></div>
+  </div>
+  <div class="blockTitle" id="blockTitle"></div>
+  <div class="block" id="block"></div>
+</main>
+
+<div id="panel" hidden>
+  <div class="hint" id="pHint"></div>
+  <div class="stage" id="myStage"></div>
+  <div id="pAction"></div>
+  <button class="linkBtn shakeBtn" id="shakeBtn" data-act="shake" hidden></button>
+</div>
+<div id="endOv" class="overlay" hidden></div>
+<div id="modal" class="overlay" hidden>
+  <div class="mbox" role="dialog" aria-modal="true">
+    <h2 id="mTitle"></h2>
+    <p id="mText"></p>
+    <div id="mBtns"></div>
+  </div>
+</div>
+<div id="toast" class="toast" aria-live="polite" hidden></div>
+
+<script>
+'use strict';
+/* Unerwartete Fehler verständlich anzeigen */
+function showFatal(msg){
+  const el = document.getElementById('startMsg');
+  if(el){ el.style.color = 'var(--red)'; el.textContent = msg; }
+  ['createBtn','joinBtn','pasteJoinBtn','resumeBtn'].forEach(id => { const b = document.getElementById(id); if(b) b.disabled = false; });
+}
+window.addEventListener('error', () => showFatal('Es ist ein Fehler aufgetreten. Bitte die Seite neu laden.'));
+window.addEventListener('unhandledrejection', () => showFatal('Es ist ein Fehler aufgetreten. Bitte die Seite neu laden.'));
+
+/* =========================================================
+   1. EINSTELLUNGEN
+   ========================================================= */
+/* Zwei öffentliche, kostenlose MQTT-Dienste. Jede Nachricht geht über beide,
+   fällt einer aus, läuft das Spiel über den anderen weiter. */
+const BROKERS = [
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt'
+];
+const TOPIC_ROOT = 'kniffel-familienrunde/v2';
+
+const CATS = [
+  {id:'n1', label:'Einser',  sub:'nur die 1er zählen', face:1},
+  {id:'n2', label:'Zweier',  sub:'nur die 2er zählen', face:2},
+  {id:'n3', label:'Dreier',  sub:'nur die 3er zählen', face:3},
+  {id:'n4', label:'Vierer',  sub:'nur die 4er zählen', face:4},
+  {id:'n5', label:'Fünfer',  sub:'nur die 5er zählen', face:5},
+  {id:'n6', label:'Sechser', sub:'nur die 6er zählen', face:6},
+  {id:'p3', label:'Dreierpasch',  sub:'3 gleiche · alle Augen'},
+  {id:'p4', label:'Viererpasch',  sub:'4 gleiche · alle Augen'},
+  {id:'fh', label:'Full House',   sub:'3 + 2 gleiche · 25 Punkte'},
+  {id:'ks', label:'Kleine Straße',sub:'4 in Folge · 30 Punkte'},
+  {id:'gs', label:'Große Straße', sub:'5 in Folge · 40 Punkte'},
+  {id:'kn', label:'Kniffel',      sub:'5 gleiche · 50 Punkte'},
+  {id:'ch', label:'Chance',       sub:'alle Augen zählen'}
+];
+const UPPER = CATS.slice(0,6), LOWER = CATS.slice(6);
+
+/* =========================================================
+   2. HILFSFUNKTIONEN
+   ========================================================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k,d){ try{ const v = localStorage.getItem(k); return v === null ? d : v; }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+const b64u = {
+  enc(bytes){ let s = ''; new Uint8Array(bytes).forEach(b => s += String.fromCharCode(b));
+              return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); },
+  dec(str){ str = str.replace(/-/g,'+').replace(/_/g,'/'); while(str.length % 4) str += '=';
+            const s = atob(str); return Uint8Array.from(s, c => c.charCodeAt(0)); }
+};
+const rid = n => b64u.enc(crypto.getRandomValues(new Uint8Array(n)));
+const KEY_RE = /^[A-Za-z0-9_-]{22}$/;
+
+/* =========================================================
+   3. VERSCHLÜSSELUNG (AES-GCM, Schlüssel steckt im Link hinter #)
+   Der Teil hinter # wird von Browsern nie an Server geschickt.
+   ========================================================= */
+let cryptoKey = null, keyStr = '', topicBase = '', code = '';
+
+async function keyInfo(ks){
+  const raw = b64u.dec(ks);
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', raw));
+  return {
+    raw,
+    topic: TOPIC_ROOT + '/' + [...h.slice(0,12)].map(b => b.toString(16).padStart(2,'0')).join(''),
+    code: String(1000 + ((h[12] << 8) | h[13]) % 9000)
+  };
+}
+async function setupKey(ks){
+  const info = await keyInfo(ks);
+  cryptoKey = await crypto.subtle.importKey('raw', info.raw, 'AES-GCM', false, ['encrypt','decrypt']);
+  keyStr = ks; topicBase = info.topic; code = info.code;
+}
+async function seal(obj){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv}, cryptoKey, new TextEncoder().encode(JSON.stringify(obj))));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+  return b64u.enc(out);
+}
+async function unseal(str){
+  const u = b64u.dec(str);
+  const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv:u.slice(0,12)}, cryptoKey, u.slice(12));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+/* =========================================================
+   4. VERBINDUNG ÜBER HIVEMQ + EMQX (gleichzeitig, doppelte Nachrichten werden aussortiert)
+   ========================================================= */
+let mq = [];
+const seen = new Map();
+
+function netStart(subTopic, handler, onConnect){
+  netStop();
+  mq = BROKERS.map(url => {
+    const c = mqtt.connect(url, {clientId:'kf_' + rid(9), clean:true, keepalive:30,
+                                 reconnectPeriod:3000, connectTimeout:10000, protocolVersion:4});
+    c.on('connect', () => {
+      c.subscribe(topicBase + '/' + subTopic, {qos:1});
+      netTick();
+      if(onConnect) onConnect();
+    });
+    c.on('error', () => {});
+    c.on('message', async (topic, payload) => {
+      let m;
+      try{ m = await unseal(payload.toString()); }catch(e){ return; }   // fremde/kaputte Nachricht
+      if(!m || !m.mid || seen.has(m.mid)) return;
+      seen.set(m.mid, 1);
+      if(seen.size > 1000){ let i = 0; for(const k of seen.keys()){ seen.delete(k); if(++i > 500) break; } }
+      handler(m);
+    });
+    return c;
+  });
+}
+function netStop(){ mq.forEach(c => { try{ c.end(true); }catch(e){} }); mq = []; }
+const anyConnected = () => mq.some(c => c.connected);
+async function publish(sub, obj){
+  if(!cryptoKey) return;
+  obj.mid = rid(12);
+  const data = await seal(obj);
+  mq.forEach(c => { if(c.connected) c.publish(topicBase + '/' + sub, data, {qos:1}); });
+}
+function netReconnect(){
+  mq.forEach(c => { if(!c.connected){ try{ c.reconnect(); }catch(e){} } });
+  if(!isHost && myName) sendJoin();
+  if(isHost) sendState();
+}
+
+/* =========================================================
+   5. KNIFFEL-REGELN
+   ========================================================= */
+function calc(id, d){
+  if(!d || d.some(v => !v)) return 0;
+  const c = [0,0,0,0,0,0,0];
+  d.forEach(v => c[v]++);
+  const sum = d.reduce((a,b) => a+b, 0);
+  const has = arr => arr.every(v => c[v] > 0);
+  const cat = CATS.find(x => x.id === id);
+  if(cat.face) return c[cat.face] * cat.face;
+  switch(id){
+    case 'p3': return c.some(x => x >= 3) ? sum : 0;
+    case 'p4': return c.some(x => x >= 4) ? sum : 0;
+    case 'fh': return (c.includes(3) && c.includes(2)) ? 25 : 0;
+    case 'ks': return (has([1,2,3,4]) || has([2,3,4,5]) || has([3,4,5,6])) ? 30 : 0;
+    case 'gs': return (has([1,2,3,4,5]) || has([2,3,4,5,6])) ? 40 : 0;
+    case 'kn': return c.includes(5) ? 50 : 0;
+    case 'ch': return sum;
+  }
+  return 0;
+}
+function totals(sc){
+  let up = 0, lo = 0;
+  UPPER.forEach(c => { if(sc[c.id] != null) up += sc[c.id]; });
+  LOWER.forEach(c => { if(sc[c.id] != null) lo += sc[c.id]; });
+  const bonus = up >= 63 ? 35 : 0;
+  return {up, bonus, lo, total: up + bonus + lo};
+}
+const isDone = p => CATS.every(c => p.scores[c.id] != null);
+
+/* =========================================================
+   6. TÖNE (Web Audio API, keine Dateien)
+   ========================================================= */
+const snd = {
+  on: store.get('kniffel-ton','1') === '1',
+  ctx: null, noise: null,
+  ac(){
+    if(!this.ctx){
+      const C = window.AudioContext || window.webkitAudioContext;
+      if(!C) return null;
+      try{ this.ctx = new C(); }catch(e){ return null; }
+    }
+    if(this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
+  },
+  tone(f, when, dur, type, vol){
+    const a = this.ac(); if(!a || !this.on) return;
+    const t = a.currentTime + when;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || .2, t + .01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + dur + .05);
+  },
+  clack(when, vol){
+    const a = this.ac(); if(!a || !this.on) return;
+    if(!this.noise){
+      const len = Math.floor(a.sampleRate * .07);
+      const b = a.createBuffer(1, len, a.sampleRate), d = b.getChannelData(0);
+      for(let i = 0; i < len; i++) d[i] = (Math.random()*2 - 1) * Math.pow(1 - i/len, 3);
+      this.noise = b;
+    }
+    const t = a.currentTime + when;
+    const s = a.createBufferSource(); s.buffer = this.noise;
+    const f = a.createBiquadFilter(); f.type = 'bandpass';
+    f.frequency.value = 1400 + Math.random()*2600; f.Q.value = 2.5;
+    const g = a.createGain(); g.gain.value = vol * 1.8;
+    s.connect(f); f.connect(g); g.connect(a.destination);
+    s.start(t);
+    this.tone(130 + Math.random()*90, when, .05, 'triangle', vol * .35);
+  },
+  roll(){ for(let i = 0; i < 13; i++) this.clack(i*.042 + Math.random()*.03 + (i > 8 ? .1 : 0), .9 * (1 - i/17)); },
+  click(){ this.tone(1600, 0, .04, 'square', .04); this.tone(1000, .005, .06, 'sine', .14); },
+  score(){ this.tone(660, 0, .16, 'sine', .22); this.tone(880, .11, .16, 'sine', .22); this.tone(1320, .22, .32, 'sine', .16); },
+  fanfare(){
+    const n = [523.25, 659.25, 783.99, 1046.5];
+    n.forEach((f,i) => { this.tone(f, i*.13, .2, 'triangle', .26); this.tone(f*2, i*.13, .12, 'square', .025); });
+    n.forEach(f => this.tone(f, .62, 1.0, 'triangle', .13));
+  }
+};
+document.addEventListener('pointerdown', () => snd.ac(), true);
+function paintSound(){
+  const b = $('soundBtn');
+  b.textContent = snd.on ? '🔊 Ton an' : '🔇 Ton aus';
+  b.classList.toggle('off', !snd.on);
+  b.setAttribute('aria-pressed', snd.on ? 'true' : 'false');
+}
+$('soundBtn').onclick = () => { snd.on = !snd.on; store.set('kniffel-ton', snd.on ? '1' : '0'); paintSound(); if(snd.on) snd.click(); };
+paintSound();
+
+async function requestWake(){
+  try{ if('wakeLock' in navigator && document.visibilityState === 'visible') await navigator.wakeLock.request('screen'); }catch(e){}
+}
+
+/* =========================================================
+   7. SPIELZUSTAND
+   ========================================================= */
+let S = null;
+let isHost = false, myId = null, myName = '';
+let lastEvN = -1, lastTurnN = -1, lastPhase = null, endHidden = false, awaitingRoll = false;
+
+function freshState(){
+  return {phase:'lobby', players:[], cur:0, dice:[0,0,0,0,0], held:[false,false,false,false,false],
+          rolls:0, ev:{n:0}, turnN:0, round:0, seq:0, sid:rid(6)};
+}
+const curPlayer = () => (S && S.players[S.cur]) || null;
+const isMyTurn = () => !!S && S.phase === 'playing' && !!curPlayer() && curPlayer().id === myId;
+function act(a){
+  if(isHost) hostAction(myId, a);
+  else publish('c', {t:'act', dev:myDev, a});
+}
+
+/* =========================================================
+   8. GASTGEBER (Host): verwaltet das Spiel
+   ========================================================= */
+let devMap = {}, pidCounter = 0;
+const lastSeen = {};
+
+function emit(type, data){ S.ev = Object.assign({n: S.ev.n + 1, type}, data || {}); }
+function resetDice(){ S.dice = [0,0,0,0,0]; S.held = [false,false,false,false,false]; S.rolls = 0; }
+function sendState(){ if(!isHost || !S) return; S.seq++; publish('h', {t:'state', s:S}); }
+function saveHost(){
+  if(isHost && S) store.set('kniffel-host', JSON.stringify({key:keyStr, S, devMap, pidCounter, t:Date.now()}));
+}
+function broadcast(){ sendState(); renderAll(); saveHost(); }
+
+function beginRound(){
+  S.players = S.players.filter(p => !p.gone);
+  if(!S.players.length) return;
+  S.players.forEach(p => p.scores = {});
+  S.phase = 'playing'; S.round++;
+  resetDice();
+  S.cur = (S.round - 1) % S.players.length;
+  S.turnN++;
+  emit('start');
+  broadcast();
+}
+function nextTurn(){
+  resetDice();
+  S.turnN++;
+  const n = S.players.length;
+  for(let i = 1; i <= n; i++){
+    const idx = (S.cur + i) % n, p = S.players[idx];
+    if(!p.gone && !isDone(p)){ S.cur = idx; return; }
+  }
+  S.phase = 'ended';
+  emit('end');
+}
+function hostAction(pid, a){
+  if(a.t === 'newround'){ if(S.phase === 'ended') beginRound(); return; }
+  if(S.phase !== 'playing') return;
+  const p = curPlayer();
+  if(!p || p.id !== pid || p.gone) return;
+  if(a.tn != null && a.tn !== S.turnN) return;            // gehört zu einem alten Zug
+  if(a.t === 'roll'){
+    if(a.n != null && a.n !== S.rolls) return;             // dieser Wurf wurde schon gezählt
+    if(S.rolls >= 3) return;
+    for(let i = 0; i < 5; i++) if(!S.held[i] || !S.dice[i]) S.dice[i] = 1 + Math.floor(Math.random()*6);
+    S.rolls++;
+    emit('roll', {pid:p.id, name:p.name, held:S.held.slice(), kn:S.dice.every(v => v === S.dice[0])});
+  } else if(a.t === 'hold'){
+    if(S.rolls === 0 || S.rolls >= 3 || a.i < 0 || a.i > 4) return;
+    S.held[a.i] = !!a.v;
+  } else if(a.t === 'score'){
+    const cat = CATS.find(c => c.id === a.c);
+    if(!cat || S.rolls === 0 || p.scores[a.c] != null) return;
+    const pts = calc(a.c, S.dice);
+    p.scores[a.c] = pts;
+    emit('score', {pid:p.id, name:p.name, cat:cat.label, pts});
+    nextTurn();
+  } else return;
+  broadcast();
+}
+function hostSkip(turnN){
+  if(S.turnN !== turnN || S.phase !== 'playing') return;
+  emit('skip', {name: curPlayer().name}); nextTurn(); broadcast();
+}
+function hostRemove(turnN){
+  if(S.turnN !== turnN || S.phase !== 'playing') return;
+  const p = curPlayer(); p.gone = true;
+  emit('remove', {name: p.name}); nextTurn(); broadcast();
+}
+
+function hostMsg(m){
+  if(!S || !m.dev) return;
+  const pid = devMap[m.dev];
+  if(pid) lastSeen[pid] = Date.now();
+  if(m.t === 'join') hostJoin(m);
+  else if(m.t === 'act' && pid) hostAction(pid, m.a || {});
+}
+function hostJoin(m){
+  const name = String(m.name || '').trim().slice(0,14) || 'Gast';
+  let p = devMap[m.dev] && S.players.find(x => x.id === devMap[m.dev]);
+  if(!p) p = S.players.find(x => x.id !== 'host' && !x.online && x.name.toLowerCase() === name.toLowerCase());
+  if(!p){
+    if(S.phase !== 'lobby'){ publish('h', {t:'reject', dev:m.dev, msg:'Das Spiel läuft schon. Bitte bis zur nächsten Partie warten.'}); return; }
+    if(S.players.length >= 6){ publish('h', {t:'reject', dev:m.dev, msg:'Der Raum ist voll (6 Mitspielende).'}); return; }
+    let nm = name, k = 2;
+    while(S.players.some(x => x.name.toLowerCase() === nm.toLowerCase())) nm = name.slice(0,12) + ' ' + (k++);
+    p = {id:'p' + (++pidCounter), name:nm, scores:{}, online:true};
+    S.players.push(p);
+  }
+  p.online = true; p.gone = false;
+  devMap[m.dev] = p.id; lastSeen[p.id] = Date.now();
+  publish('h', {t:'welcome', dev:m.dev, pid:p.id});
+  broadcast();
+}
+
+async function createRoom(name){
+  await setupKey(rid(16));
+  isHost = true; myId = 'host'; myName = name;
+  S = freshState();
+  S.players.push({id:'host', name, scores:{}, online:true});
+  devMap = {}; pidCounter = 0;
+  history.replaceState(null, '', inviteLink());   // Neu laden = Spiel fortsetzen
+  netStart('c', hostMsg, sendState);
+  renderAll(); saveHost();
+}
+async function resumeHost(saved){
+  await setupKey(saved.key);
+  isHost = true; myId = 'host';
+  S = saved.S; S.sid = rid(6);
+  devMap = saved.devMap || {}; pidCounter = saved.pidCounter || 0;
+  S.players.forEach(p => { if(p.id !== 'host') p.online = false; });
+  const me = S.players.find(p => p.id === 'host'); myName = me ? me.name : '';
+  history.replaceState(null, '', inviteLink());
+  netStart('c', hostMsg, sendState);
+  renderAll(); saveHost();
+}
+
+/* Online-Status der Mitspielenden + regelmäßiger Abgleich */
+setInterval(() => {
+  if(!isHost || !S) return;
+  const now = Date.now(); let changed = false;
+  S.players.forEach(p => {
+    if(p.id === 'host') return;
+    const on = now - (lastSeen[p.id] || 0) < 16000;
+    if(p.online !== on){ p.online = on; changed = true; }
+  });
+  if(changed) broadcast();
+}, 4000);
+setInterval(() => { if(isHost && S) sendState(); }, 8000);
+
+/* =========================================================
+   9. MITSPIELENDE: treten über den Link bei
+   ========================================================= */
+let myDev = store.get('kniffel-dev', '');
+if(!myDev){ myDev = rid(9); store.set('kniffel-dev', myDev); }
+let joined = false, joinTimer = null, joinRetry = null, pingTimer = null, lastHostMsg = 0, pendingHeld = null;
+
+async function joinRoom(ks, name){
+  await setupKey(ks);
+  myName = name; joined = false;
+  setStartMsg('Verbinde mit Raum ' + code + ' …', true);
+  netStart('h', clientMsg, sendJoin);
+  clearInterval(joinRetry); joinRetry = setInterval(() => { if(!joined) sendJoin(); }, 4000);
+  clearInterval(pingTimer); pingTimer = setInterval(() => { if(joined) publish('c', {t:'ping', dev:myDev}); }, 5000);
+  clearTimeout(joinTimer);
+  joinTimer = setTimeout(() => {
+    if(joined) return;
+    failStart(anyConnected()
+      ? 'Das Spiel wurde nicht gefunden. Ist es beim Gastgeber noch geöffnet? Bitte nochmal versuchen.'
+      : 'Keine Internetverbindung zum Spiel. Bitte Empfang prüfen und nochmal versuchen.');
+  }, 25000);
+}
+function sendJoin(){ if(myName) publish('c', {t:'join', dev:myDev, name:myName}); }
+
+function clientMsg(m){
+  lastHostMsg = Date.now();
+  if(m.t === 'welcome' && m.dev === myDev){
+    myId = m.pid;
+    if(!joined){
+      joined = true; clearTimeout(joinTimer); clearInterval(joinRetry);
+      try{ sessionStorage.setItem('kniffel-joined', keyStr); }catch(e){}
+      hideNet();
+    }
+    if(S) renderAll();
+  } else if(m.t === 'reject' && m.dev === myDev && !joined){
+    failStart(m.msg);
+  } else if(m.t === 'state' && m.s){
+    if(S && m.s.sid === S.sid && m.s.seq <= S.seq) return;   // ältere Nachricht
+    const s = m.s;
+    if(pendingHeld && Date.now() < pendingHeld.until && s.turnN === pendingHeld.turnN && s.rolls === pendingHeld.rolls) s.held = pendingHeld.held.slice();
+    if(awaitingRoll && S && (s.rolls !== S.rolls || s.turnN !== S.turnN)) awaitingRoll = false;
+    S = s;
+    if(joined) renderAll();
+  }
+}
+
+/* Verbindungsanzeige */
+function showNet(t){ $('netText').textContent = t; $('net').hidden = false; }
+function hideNet(){ $('net').hidden = true; }
+$('netBtn').onclick = netReconnect;
+setInterval(() => {
+  if(!S || !mq.length) return;
+  if(!anyConnected()) showNet(isHost ? 'Keine Internetverbindung – verbinde neu …' : 'Verbindung unterbrochen – verbinde neu …');
+  else if(!isHost && joined && Date.now() - lastHostMsg > 25000) showNet('Der Gastgeber ist gerade nicht erreichbar …');
+  else hideNet();
+  if(S.phase === 'lobby') renderLobby();
+}, 2000);
+function netTick(){ if(S && S.phase === 'lobby') renderLobby(); }
+
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState !== 'visible') return;
+  requestWake();
+  if(mq.length) netReconnect();
+});
+
+/* =========================================================
+   10. STARTBILDSCHIRM
+   ========================================================= */
+const urlKey = KEY_RE.test(location.hash.slice(1)) ? location.hash.slice(1) : null;
+const urlRaum = new URLSearchParams(location.search).get('raum');
+let savedHost = null;
+try{ savedHost = JSON.parse(store.get('kniffel-host', 'null')); }catch(e){}
+if(savedHost && (!savedHost.key || Date.now() - savedHost.t > 24*3600*1000 || !savedHost.S || savedHost.S.phase === 'ended')) savedHost = null;
+
+$('nameIn').value = store.get('kniffel-name', '');
+window.addEventListener('hashchange', () => location.reload());
+
+function setStartMsg(t, busy){
+  $('startMsg').textContent = t;
+  $('startMsg').style.color = busy ? 'var(--ink)' : 'var(--red)';
+  ['createBtn','joinBtn','pasteJoinBtn','resumeBtn'].forEach(id => $(id).disabled = !!busy);
+}
+function failStart(t){
+  clearTimeout(joinTimer); clearInterval(joinRetry);
+  netStop(); S = null; isHost = false; joined = false;
+  show('start'); setStartMsg(t);
+}
+function techReady(){
+  if(!window.crypto || !crypto.subtle){ setStartMsg('Bitte die Seite über die https-Adresse öffnen.'); return false; }
+  if(typeof mqtt === 'undefined'){ setStartMsg('Die Spiel-Technik konnte nicht geladen werden. Bitte Internet prüfen und die Seite neu laden.'); return false; }
+  return true;
+}
+function readName(){
+  const n = $('nameIn').value.trim();
+  if(!n){ setStartMsg('Bitte zuerst deinen Namen eingeben.'); $('nameIn').focus(); return null; }
+  store.set('kniffel-name', n);
+  return n.slice(0,14);
+}
+function parseLinkKey(str){
+  const m = String(str || '').match(/#([A-Za-z0-9_-]{22})(?![A-Za-z0-9_-])/);
+  return m ? m[1] : null;
+}
+
+async function initStart(){
+  if(urlKey && savedHost && savedHost.key === urlKey){
+    // Gastgeber hat die Seite neu geladen
+    const info = await keyInfo(urlKey);
+    $('resumeBtn').textContent = '▶ Mein Spiel fortsetzen (Raum ' + info.code + ')';
+    $('resumeBox').hidden = false;
+  } else if(urlKey){
+    const info = await keyInfo(urlKey);
+    $('createBox').hidden = true; $('joinBtn').hidden = false; $('otherBtn').hidden = false;
+    $('inviteInfo').hidden = false;
+    $('inviteInfo').innerHTML = 'Du bist zu <b>Raum ' + info.code + '</b> eingeladen.<br>Gib deinen Namen ein und tippe auf „Mitspielen“.';
+    let wasJoined = null; try{ wasJoined = sessionStorage.getItem('kniffel-joined'); }catch(e){}
+    if(wasJoined === urlKey && $('nameIn').value.trim() && techReady()) startJoin(urlKey);   // nach Neuladen automatisch zurück ins Spiel
+    else setTimeout(() => $('nameIn').focus(), 300);
+  } else {
+    if(urlRaum) setStartMsg('Der Einladungslink ist unvollständig. Bitte den ganzen Link nochmal antippen oder neu schicken lassen.');
+    if(savedHost){
+      const info = await keyInfo(savedHost.key);
+      $('resumeBtn').textContent = '▶ Mein Spiel fortsetzen (Raum ' + info.code + ')';
+      $('resumeBox').hidden = false;
+    }
+  }
+}
+function startJoin(ks, fromTap){
+  const n = readName(); if(!n || !techReady()) return;
+  if(fromTap && shake.on) enableMotion();
+  requestWake();
+  joinRoom(ks, n).catch(() => failStart('Der Einladungslink ist ungültig. Bitte neu schicken lassen.'));
+}
+$('createBtn').onclick = () => {
+  const n = readName(); if(!n || !techReady()) return;
+  if(shake.on) enableMotion();
+  requestWake(); setStartMsg('Spiel wird erstellt …', true);
+  createRoom(n).catch(() => showFatal('Das Spiel konnte nicht erstellt werden. Bitte die Seite neu laden.'));
+};
+$('joinBtn').onclick = () => startJoin(urlKey, true);
+$('pasteJoinBtn').onclick = () => {
+  const k = parseLinkKey($('linkIn').value);
+  if(!k){ setStartMsg('Das ist kein vollständiger Einladungslink. Bitte den ganzen Link einfügen.'); return; }
+  startJoin(k, true);
+};
+$('resumeBtn').onclick = () => {
+  if(!techReady() || !savedHost) return;
+  if(shake.on) enableMotion();
+  requestWake();
+  resumeHost(savedHost).catch(() => showFatal('Das Spiel konnte nicht fortgesetzt werden.'));
+};
+$('otherBtn').onclick = () => { location.href = location.pathname; };
+initStart().catch(() => {});
+
+/* =========================================================
+   11. WARTERAUM & EINLADUNG
+   ========================================================= */
+const inviteLink = () => location.origin + location.pathname + '?raum=' + code + '#' + keyStr;
+const inviteText = () => 'Komm, wir spielen Kniffel! 🎲 Tippe auf den Link und gib deinen Namen ein: ' + inviteLink();
+
+$('shareBtn').onclick = async () => {
+  if(navigator.share){ try{ await navigator.share({title:'Kniffel', text:'Komm, wir spielen Kniffel! 🎲', url:inviteLink()}); }catch(e){} }
+  else copyLink();
+};
+$('waBtn').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(inviteText()), '_blank'); };
+$('copyBtn').onclick = copyLink;
+async function copyLink(){
+  const txt = inviteLink();
+  try{ await navigator.clipboard.writeText(txt); toast('Link kopiert ✔'); return; }catch(e){}
+  const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); toast('Link kopiert ✔'); }catch(e){ toast('Kopieren ging nicht'); }
+  ta.remove();
+}
+$('startBtn').onclick = () => { if(isHost && S.players.length >= 2) beginRound(); };
+
+function renderLobby(){
+  $('lobbyCode').textContent = code;
+  $('lobbyNet').textContent = anyConnected() ? '🔒 Verschlüsselt verbunden' : '⏳ Verbinde mit dem Spielserver …';
+  $('inviteBox').hidden = !isHost;
+  $('pCount').textContent = S.players.length;
+  $('plist').innerHTML = S.players.map((p,i) =>
+    '<li>' + (i+1) + '. ' + esc(p.name) + (p.id === 'host' ? ' 👑' : '') + (p.id === myId ? ' (du)' : '') + (!p.online ? ' 📵' : '') + '</li>').join('');
+  $('startBtn').hidden = !isHost;
+  $('waitText').hidden = isHost;
+  const n = S.players.length;
+  $('startBtn').disabled = n < 2;
+  $('startBtn').textContent = n < 2 ? 'Warte auf Mitspielende …' : '▶ Spiel starten (' + n + ' Mitspielende)';
+}
+
+/* =========================================================
+   12. ANZEIGE IM SPIEL
+   ========================================================= */
+function show(name){ ['start','lobby','game'].forEach(s => $(s).hidden = s !== name); }
+
+const PIPS = {
+  1:[[50,50]], 2:[[28,28],[72,72]], 3:[[28,28],[50,50],[72,72]],
+  4:[[28,28],[72,28],[28,72],[72,72]], 5:[[28,28],[72,28],[50,50],[28,72],[72,72]],
+  6:[[28,24],[72,24],[28,50],[72,50],[28,76],[72,76]]
+};
+function dieSVG(v){
+  const body = v ? PIPS[v].map(([x,y]) => '<circle cx="' + x + '" cy="' + y + '" r="9.5"/>').join('')
+                 : '<text x="50" y="66" text-anchor="middle" font-size="46" font-weight="700" fill="#999">?</text>';
+  return '<svg viewBox="0 0 100 100" aria-hidden="true"><rect class="face" x="4" y="4" width="92" height="92" rx="18"/>' + body + '</svg>';
+}
+
+/* Schwarzer Würfelbecher (gezeichnet, keine Bilddatei) */
+const CUP_SVG = '<svg class="cup" viewBox="0 0 100 120" aria-hidden="true">' +
+  '<path d="M12 20 L88 20 L79 110 Q50 118 21 110 Z" fill="#111"/>' +
+  '<path d="M64 22 L86 22 L78 108 Q70 112 62 113 Z" fill="#000"/>' +
+  '<path d="M18 96 Q50 103 82 96" stroke="#333" stroke-width="3" fill="none"/>' +
+  '<ellipse cx="50" cy="20" rx="38" ry="10" fill="#2b2b2b" stroke="#5a5a5a" stroke-width="2.5"/>' +
+  '<ellipse cx="50" cy="21" rx="31" ry="6.5" fill="#050505"/>' +
+  '<path d="M25 34 L30 100" stroke="rgba(255,255,255,.22)" stroke-width="5" stroke-linecap="round"/></svg>';
+
+/* Ablauf eines Wurfs: Becher schüttelt (0–0,55 s) → kippt, Würfel kullern heraus (bis 1,15 s) */
+let animTimer = null, anim = null;
+function animPhase(){
+  if(!anim) return 'none';
+  const t = Date.now() - anim.start;
+  return t < 550 ? 'shake' : t < 1150 ? 'out' : 'none';
+}
+function startRollAnim(held){
+  anim = {start: Date.now(), held: held || [false,false,false,false,false]};
+  clearInterval(animTimer);
+  animTimer = setInterval(() => {
+    if(animPhase() === 'none'){ clearInterval(animTimer); animTimer = null; anim = null; renderAll(); return; }
+    paintDice();
+  }, 80);
+  paintDice();
+}
+function buildStage(st, interactive){
+  if(st.dataset.built) return;
+  st.innerHTML = '<div class="cupWrap"' + (interactive ? ' data-act="roll" role="button" aria-label="Würfelbecher – antippen zum Würfeln"' : '') + '>' + CUP_SVG + '</div>' +
+    [0,1,2,3,4].map(i => '<button class="die" style="--k:' + (2 - i) + '" ' + (interactive ? 'data-die="' + i + '"' : 'tabindex="-1"') + '></button>').join('');
+  st.dataset.built = '1';
+}
+function paintStage(st, interactive){
+  if(!st || !S) return;
+  buildStage(st, interactive);
+  const ph = animPhase();
+  const sc = ph === 'shake' ? 'shaking' : ph === 'out' ? 'tipping' : (S.rolls === 0 ? 'idle' : '');
+  if(st.dataset.ph !== sc){ st.classList.remove('shaking','tipping','idle'); if(sc) st.classList.add(sc); st.dataset.ph = sc; }
+  st.querySelectorAll('.die').forEach((el, i) => {
+    const moving = ph !== 'none' && !anim.held[i];
+    const dc = moving ? (ph === 'shake' ? 'incup' : 'out') : '';
+    if(el.dataset.st !== dc){ el.classList.remove('incup','out'); if(dc){ void el.offsetWidth; el.classList.add(dc); } el.dataset.st = dc; }
+    el.classList.toggle('held', !!S.held[i]);
+    const f = (ph === 'out' && moving && Date.now() - anim.start < 1000) ? 1 + Math.floor(Math.random()*6) : S.dice[i];
+    if(el.dataset.f !== String(f)){ el.innerHTML = dieSVG(f); el.dataset.f = String(f); }
+    el.setAttribute('aria-label', (S.dice[i] ? 'Würfel zeigt ' + S.dice[i] : 'Würfel') + (S.held[i] ? ', festgehalten' : ''));
+  });
+}
+function paintDice(){ paintStage($('myStage'), true); paintStage($('liveStage'), false); }
+
+/* Würfeln durch Schütteln des Handys */
+const shake = {on: store.get('kniffel-schuetteln','1') === '1', granted:false, last:null, hits:[], cool:0};
+const motionSupported = () => typeof DeviceMotionEvent !== 'undefined' && ('ontouchstart' in window);
+const needsMotionPermission = () => typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+const shakeActive = () => shake.on && shake.granted;
+function onMotion(e){
+  const a = e.accelerationIncludingGravity || e.acceleration; if(!a) return;
+  const v = [a.x || 0, a.y || 0, a.z || 0];
+  if(shake.last){
+    const d = Math.abs(v[0]-shake.last[0]) + Math.abs(v[1]-shake.last[1]) + Math.abs(v[2]-shake.last[2]);
+    const now = Date.now();
+    if(d > 24){
+      shake.hits = shake.hits.filter(t => now - t < 700); shake.hits.push(now);
+      if(shake.hits.length >= 4 && now > shake.cool){
+        shake.hits = []; shake.cool = now + 2000;
+        if(shakeActive() && isMyTurn() && S.rolls < 3 && $('modal').hidden) onRoll();
+      }
+    }
+  }
+  shake.last = v;
+}
+function enableMotion(){
+  // Muss direkt aus einem Antippen heraus aufgerufen werden (iPhone fragt dann einmal um Erlaubnis)
+  if(!motionSupported() || shake.granted) return Promise.resolve(shake.granted);
+  const attach = () => { window.addEventListener('devicemotion', onMotion); shake.granted = true; return true; };
+  if(!needsMotionPermission()) return Promise.resolve(attach());
+  try{
+    return DeviceMotionEvent.requestPermission().then(r => r === 'granted' ? attach() : false).catch(() => false);
+  }catch(e){ return Promise.resolve(false); }
+}
+if(shake.on && motionSupported() && !needsMotionPermission()) enableMotion();   // Android: ohne Nachfrage
+function onShakeBtn(){
+  if(!shake.on){ shake.on = true; store.set('kniffel-schuetteln','1'); }
+  else if(shake.granted){ shake.on = false; store.set('kniffel-schuetteln','0'); }
+  enableMotion().then(ok => {
+    if(shake.on && !ok) toast('Schütteln wurde nicht erlaubt');
+    else if(shake.on) toast('📳 Schütteln ist an');
+    renderAll();
+  });
+  renderAll();
+}
+function renderShakeBtn(){
+  const b = $('shakeBtn');
+  if(!motionSupported()){ b.hidden = true; return; }
+  b.hidden = false;
+  b.textContent = !shake.on ? '📳 Würfeln durch Schütteln einschalten'
+                : shake.granted ? '📳 Schütteln ist an · ausschalten' : '📳 Würfeln durch Schütteln erlauben';
+}
+
+function handleEv(ev){
+  switch(ev.type){
+    case 'roll':
+      snd.roll(); startRollAnim(ev.held);
+      if(ev.kn) setTimeout(() => { snd.fanfare(); toast('🎉 KNIFFEL! 🎉', true); }, 700);
+      break;
+    case 'score':
+      snd.score();
+      toast(ev.pid === myId ? ev.pts + ' Punkte bei ' + ev.cat + ' ✔' : ev.name + ': ' + ev.pts + ' bei ' + ev.cat);
+      break;
+    case 'skip':   toast(ev.name + ' wurde übersprungen'); break;
+    case 'remove': toast(ev.name + ' spielt nicht mehr mit'); break;
+    case 'start':  snd.score(); toast('Los geht’s! 🎲'); break;
+    case 'end':    snd.fanfare(); break;
+  }
+}
+
+function renderAll(){
+  if(!S) return;
+  $('roomTag').textContent = code ? 'Raum ' + code : '';
+  if(lastEvN === -1) lastEvN = S.ev.n;
+  else if(S.ev.n !== lastEvN){ lastEvN = S.ev.n; handleEv(S.ev); }
+  if(S.phase !== lastPhase){
+    if(S.phase === 'ended') endHidden = false;
+    if(S.phase === 'playing' && lastPhase !== 'playing') window.scrollTo(0,0);
+    lastPhase = S.phase;
+  }
+  if(S.phase === 'playing' && S.turnN !== lastTurnN){
+    lastTurnN = S.turnN;
+    if(isMyTurn()){ try{ if(navigator.vibrate) navigator.vibrate([150,80,150]); }catch(e){} }
+  }
+  if(S.phase === 'lobby'){ show('lobby'); renderLobby(); $('panel').hidden = true; $('endOv').hidden = true; setPanelH(0); return; }
+  show('game');
+  renderStrip(); renderLive(); renderBlock(); renderPanel(); renderEnd();
+}
+
+function renderStrip(){
+  const cur = S.phase === 'playing' ? curPlayer() : null;
+  $('strip').innerHTML = S.players.map(p => {
+    const isCur = cur && cur.id === p.id;
+    return '<div class="chip' + (isCur ? ' cur' : '') + (!p.online || p.gone ? ' off' : '') + '">' +
+      '<div class="n">' + (isCur ? '🎲 ' : '') + esc(p.name) + (p.id === myId ? ' (du)' : '') +
+      (!p.online ? ' 📵' : '') + (p.gone ? ' (raus)' : '') + '</div>' +
+      '<div class="p">' + totals(p.scores).total + '</div></div>';
+  }).join('');
+}
+function renderLive(){
+  const mine = $('liveMine'), other = $('liveOther'), end = $('liveEnd');
+  mine.hidden = other.hidden = end.hidden = true;
+  if(S.phase === 'ended'){ end.hidden = false; return; }
+  const cur = curPlayer(); if(!cur) return;
+  if(cur.id === myId){
+    mine.hidden = false;
+    mine.innerHTML = 'Du bist dran! 🎲<small>' + (S.rolls === 0 ? (shakeActive() ? 'Becher antippen oder Handy schütteln' : 'Tippe unten auf den Becher') : 'Wurf ' + S.rolls + ' von 3') + '</small>';
+    return;
+  }
+  other.hidden = false;
+  $('liveHead').innerHTML = '🎲 <b>' + esc(cur.name) + '</b> ist dran · ' + (S.rolls === 0 ? 'hat den Becher' : 'Wurf ' + S.rolls + ' von 3');
+  paintStage($('liveStage'), false);
+  $('liveSkip').innerHTML = isHost ? '<button class="btn small" data-act="skip">⏭ ' + esc(cur.name) + ' überspringen</button>' : '';
+}
+function renderBlock(){
+  const me = S.players.find(p => p.id === myId);
+  if(!me){ $('blockTitle').textContent = 'Du schaust zu'; $('block').innerHTML = ''; return; }
+  $('blockTitle').textContent = 'Mein Block – ' + me.name;
+  const can = isMyTurn() && S.rolls > 0 && !animTimer;
+  const sc = me.scores, t = totals(sc);
+  const row = c => {
+    const filled = sc[c.id] != null;
+    let cls = 'row', val = '';
+    if(filled){ cls += ' filled'; val = sc[c.id]; }
+    else if(can){ cls += ' can'; val = calc(c.id, S.dice); }
+    return '<div class="' + cls + '"' + (!filled && can ? ' data-cat="' + c.id + '" role="button"' : '') + '>' +
+      '<div class="lab">' + c.label + '<span class="sub">' + c.sub + '</span></div><div class="val">' + val + '</div></div>';
+  };
+  $('block').innerHTML = UPPER.map(row).join('') +
+    '<div class="row sum"><div class="lab">Summe oben</div><div class="val">' + t.up + '</div></div>' +
+    '<div class="row sum"><div class="lab">Bonus +35<span class="sub">' +
+      (t.bonus ? 'geschafft! 🎉' : 'ab 63 Punkten oben · noch ' + Math.max(0, 63 - t.up)) + '</span></div><div class="val">' + t.bonus + '</div></div>' +
+    LOWER.map(row).join('') +
+    '<div class="row sum"><div class="lab">Summe unten</div><div class="val">' + t.lo + '</div></div>' +
+    '<div class="row total"><div class="lab">GESAMT</div><div class="val">' + t.total + '</div></div>';
+}
+function renderPanel(){
+  const pn = $('panel');
+  if(!isMyTurn()){ pn.hidden = true; setPanelH(0); return; }
+  pn.hidden = false;
+  $('pHint').textContent = S.rolls === 0 ? (shakeActive() ? 'Becher antippen oder Handy schütteln' : 'Becher antippen zum Würfeln')
+                         : S.rolls < 3 ? 'Würfel antippen = festhalten' : 'Keine Würfe mehr';
+  $('pAction').innerHTML = awaitingRoll
+    ? '<button class="btn primary" id="rollBtn" disabled>⏳ Wird gewürfelt …</button>'
+    : S.rolls < 3
+    ? '<button class="btn primary" id="rollBtn" data-act="roll">🎲 Würfeln <span class="cnt">(noch ' + (3 - S.rolls) + ')</span></button>'
+    : '<div class="doneHint">⬆ Jetzt oben im Block ein Feld antippen</div>';
+  paintStage($('myStage'), true);
+  renderShakeBtn();
+  requestAnimationFrame(() => setPanelH(pn.offsetHeight));
+}
+function setPanelH(h){ document.body.style.setProperty('--panelH', h + 'px'); }
+function renderEnd(){
+  const ov = $('endOv');
+  if(S.phase !== 'ended' || endHidden){ ov.hidden = true; return; }
+  const list = S.players.map(p => ({p, t: totals(p.scores).total})).sort((a,b) => b.t - a.t);
+  let rank = 0, prev = null;
+  list.forEach((x,i) => { if(x.t !== prev){ rank = i + 1; prev = x.t; } x.r = rank; });
+  const winners = list.filter(x => x.r === 1).map(x => esc(x.p.name));
+  const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r + '.';
+  ov.innerHTML = '<div class="endBox"><h1>🏆 ' + winners.join(' & ') + (winners.length > 1 ? ' gewinnen!' : ' gewinnt!') + '</h1>' +
+    list.map(x => '<div class="rank' + (x.r === 1 ? ' first' : '') + '"><span class="m">' + medal(x.r) + '</span>' +
+      '<span class="nm">' + esc(x.p.name) + (x.p.id === myId ? ' (du)' : '') + '</span><span class="pt">' + x.t + '</span></div>').join('') +
+    '<button class="btn primary" data-act="newRound">🎲 Neue Runde</button>' +
+    '<button class="btn" data-act="hideEnd">Meinen Block ansehen</button></div>';
+  ov.hidden = false;
+}
+
+/* =========================================================
+   13. BEDIENUNG
+   ========================================================= */
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-die]'); if(d){ onDieTap(+d.dataset.die); return; }
+  const c = e.target.closest('[data-cat]'); if(c){ onCatTap(c.dataset.cat); return; }
+  const a = e.target.closest('[data-act]'); if(!a) return;
+  const k = a.dataset.act;
+  if(k === 'roll') onRoll();
+  else if(k === 'skip') onSkipMenu();
+  else if(k === 'showEnd'){ endHidden = false; renderAll(); }
+  else if(k === 'hideEnd'){ endHidden = true; renderAll(); }
+  else if(k === 'newRound') act({t:'newround'});
+  else if(k === 'shake') onShakeBtn();
+});
+function onRoll(){
+  if(!isMyTurn() || S.rolls >= 3 || animTimer || awaitingRoll || !$('modal').hidden) return;
+  const a = {t:'roll', n:S.rolls, tn:S.turnN};
+  if(isHost){ act(a); return; }
+  awaitingRoll = true;
+  const tn = S.turnN, n = S.rolls;
+  // Kommt nach 10 s keine Antwort, darf man nochmal tippen – der Gastgeber zählt den Wurf trotzdem nur einmal
+  setTimeout(() => { if(awaitingRoll && S.turnN === tn && S.rolls === n){ awaitingRoll = false; renderAll(); } }, 10000);
+  act(a);
+  renderAll();
+}
+function onDieTap(i){
+  if(!isMyTurn() || animTimer) return;
+  if(S.rolls === 0){ toast('Erst würfeln 🎲'); return; }
+  if(S.rolls >= 3) return;
+  snd.click();
+  S.held[i] = !S.held[i];
+  if(!isHost) pendingHeld = {held:S.held.slice(), turnN:S.turnN, rolls:S.rolls, until:Date.now() + 2500};
+  paintDice();
+  act({t:'hold', i, v:S.held[i], tn:S.turnN});
+}
+function onCatTap(id){
+  if(!isMyTurn() || S.rolls === 0) return;
+  const me = S.players.find(p => p.id === myId);
+  if(!me || me.scores[id] != null) return;
+  const cat = CATS.find(c => c.id === id), pts = calc(id, S.dice);
+  modal(cat.label, pts > 0 ? pts + ' Punkte eintragen?' : 'Hier gibt es 0 Punkte. Feld trotzdem streichen?',
+    [{label: pts > 0 ? '✔ Ja, eintragen' : '✔ Ja, streichen', cls:'primary', fn: () => act({t:'score', c:id, tn:S.turnN})},
+     {label:'Abbrechen'}]);
+}
+function onSkipMenu(){
+  if(!isHost) return;
+  const p = curPlayer(); if(!p) return;
+  const tn = S.turnN;
+  modal(p.name + ' überspringen?',
+    'Wenn ' + p.name + ' gerade nicht reagiert, kannst du nur diesen Zug überspringen – oder ' + p.name + ' ganz aus dem Spiel nehmen (die Punkte bleiben stehen).',
+    [{label:'⏭ Nur diesen Zug überspringen', cls:'primary', fn: () => hostSkip(tn)},
+     {label:'🚪 Aus dem Spiel nehmen', fn: () => hostRemove(tn)},
+     {label:'Abbrechen'}]);
+}
+function modal(title, text, buttons){
+  $('mTitle').textContent = title; $('mText').textContent = text;
+  const box = $('mBtns'); box.innerHTML = '';
+  buttons.forEach(b => {
+    const el = document.createElement('button');
+    el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
+    el.onclick = () => { $('modal').hidden = true; if(b.fn) b.fn(); };
+    box.appendChild(el);
+  });
+  $('modal').hidden = false;
+}
+let toastT = null;
+function toast(msg, big){
+  const t = $('toast');
+  t.textContent = msg; t.className = 'toast' + (big ? ' big' : ''); t.hidden = false;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => { t.hidden = true; }, big ? 2800 : 2100);
+}
+</script>
+</body>
+</html>
