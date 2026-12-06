@@ -158,6 +158,8 @@ header.top{
 @keyframes rollOut{0%{opacity:0;transform:translate(calc(var(--k)*112%),-70%) rotate(-520deg) scale(.45)}35%{opacity:1}75%{transform:translate(0,-6%) rotate(12deg) scale(1)}100%{opacity:1;transform:none}}
 .shakeBtn{display:block;margin:6px auto 0;min-height:44px;font-size:1.05rem}
 @media (prefers-reduced-motion:reduce){.stage.idle .cupWrap,.stage.shaking .cupWrap{animation:none}}
+.handBox{text-align:center}
+.handName{font-size:2.8rem;font-weight:900;margin:8px 0 18px;word-break:break-word}
 </style>
 </head>
 <body>
@@ -177,13 +179,15 @@ header.top{
   <h1>🎲 Kniffel</h1>
   <p class="lead" id="inviteInfo" hidden></p>
   <div id="resumeBox" hidden>
-    <button class="btn primary" id="resumeBtn">▶ Laufendes Spiel fortsetzen</button>
+    <button class="btn primary" id="resumeBtn" hidden>▶ Laufendes Spiel fortsetzen</button>
+    <button class="btn primary" id="resumeLocalBtn" hidden>▶ Spiel am Handy fortsetzen</button>
     <div class="or">– oder –</div>
   </div>
   <label for="nameIn">Dein Name</label>
   <input id="nameIn" maxlength="14" autocomplete="nickname" placeholder="z. B. Oma Inge">
   <div id="createBox">
     <button class="btn primary" id="createBtn">➕ Neues Spiel erstellen</button>
+    <button class="btn" id="localBtn">📱 Alle an einem Handy spielen</button>
     <div class="or">– Mitspielen? –</div>
     <p class="lead">Tippe einfach auf den Einladungslink, den du bekommen hast. Oder füge ihn hier ein:</p>
     <input id="linkIn" class="linkIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Einladungslink einfügen">
@@ -210,6 +214,16 @@ header.top{
   <p class="lead" id="waitText">Warte, bis das Spiel gestartet wird …</p>
 </main>
 
+<!-- ===== Alle an einem Handy: Namen eintragen ===== -->
+<main id="local" class="screen" hidden>
+  <h2>📱 Alle an einem Handy</h2>
+  <p class="lead">Tragt eure Namen ein (2 bis 6). Nach jedem Zug wird das Handy weitergegeben. Internet braucht ihr dafür nicht.</p>
+  <div id="localNames"></div>
+  <p class="msg" id="localMsg"></p>
+  <button class="btn primary" id="localStartBtn">▶ Spiel starten</button>
+  <button class="btn" id="localBackBtn">Zurück</button>
+</main>
+
 <!-- ===== Spiel ===== -->
 <main id="game" hidden>
   <div class="strip" id="strip"></div>
@@ -233,6 +247,13 @@ header.top{
   <button class="linkBtn shakeBtn" id="shakeBtn" data-act="shake" hidden></button>
 </div>
 <div id="endOv" class="overlay" hidden></div>
+<div id="handOv" class="overlay" hidden>
+  <div class="mbox handBox">
+    <p class="lead">Handy weitergeben – jetzt ist dran:</p>
+    <div class="handName" id="handName"></div>
+    <button class="btn primary" id="handBtn">🎲 Los geht’s</button>
+  </div>
+</div>
 <div id="modal" class="overlay" hidden>
   <div class="mbox" role="dialog" aria-modal="true">
     <h2 id="mTitle"></h2>
@@ -432,7 +453,7 @@ const snd = {
     o.connect(g); g.connect(a.destination);
     o.start(t); o.stop(t + dur + .05);
   },
-  clack(when, vol){
+  clack(when, vol, freq){
     const a = this.ac(); if(!a || !this.on) return;
     if(!this.noise){
       const len = Math.floor(a.sampleRate * .07);
@@ -443,13 +464,22 @@ const snd = {
     const t = a.currentTime + when;
     const s = a.createBufferSource(); s.buffer = this.noise;
     const f = a.createBiquadFilter(); f.type = 'bandpass';
-    f.frequency.value = 1400 + Math.random()*2600; f.Q.value = 2.5;
+    f.frequency.value = freq || (1400 + Math.random()*2600); f.Q.value = 2.5;
     const g = a.createGain(); g.gain.value = vol * 1.8;
     s.connect(f); f.connect(g); g.connect(a.destination);
     s.start(t);
     this.tone(130 + Math.random()*90, when, .05, 'triangle', vol * .35);
   },
-  roll(){ for(let i = 0; i < 13; i++) this.clack(i*.042 + Math.random()*.03 + (i > 8 ? .1 : 0), .9 * (1 - i/17)); },
+  /* Passend zur Animation: 0–0,55 s Becher schütteln (dumpfes Klappern im Takt),
+     ab 0,6 s fallen die Würfel auf den Tisch und werden ruhiger (bis ca. 1,1 s) */
+  roll(n){
+    for(let i = 0; i < 8; i++) this.clack(i*.065 + Math.random()*.01, .5, 700 + Math.random()*500);
+    const k = Math.max(2, Math.min(5, n == null ? 5 : n));
+    for(let i = 0; i < k + 2; i++){
+      const t = .6 + (i / (k + 1)) * .5 + Math.random()*.02;
+      this.clack(t, 1 - i / (k + 4), 1800 + Math.random()*2400);
+    }
+  },
   click(){ this.tone(1600, 0, .04, 'square', .04); this.tone(1000, .005, .06, 'sine', .14); },
   score(){ this.tone(660, 0, .16, 'sine', .22); this.tone(880, .11, .16, 'sine', .22); this.tone(1320, .22, .32, 'sine', .16); },
   fanfare(){
@@ -478,6 +508,7 @@ async function requestWake(){
 let S = null;
 let isHost = false, myId = null, myName = '';
 let lastEvN = -1, lastTurnN = -1, lastPhase = null, endHidden = false, awaitingRoll = false;
+let isLocal = false, handTurn = -1;   // „Alle an einem Handy“
 
 function freshState(){
   return {phase:'lobby', players:[], cur:0, dice:[0,0,0,0,0], held:[false,false,false,false,false],
@@ -500,7 +531,9 @@ function emit(type, data){ S.ev = Object.assign({n: S.ev.n + 1, type}, data || {
 function resetDice(){ S.dice = [0,0,0,0,0]; S.held = [false,false,false,false,false]; S.rolls = 0; }
 function sendState(){ if(!isHost || !S) return; S.seq++; publish('h', {t:'state', s:S}); }
 function saveHost(){
-  if(isHost && S) store.set('kniffel-host', JSON.stringify({key:keyStr, S, devMap, pidCounter, t:Date.now()}));
+  if(!isHost || !S) return;
+  if(isLocal) store.set('kniffel-local', JSON.stringify({S, t:Date.now()}));
+  else store.set('kniffel-host', JSON.stringify({key:keyStr, S, devMap, pidCounter, t:Date.now()}));
 }
 function broadcast(){ sendState(); renderAll(); saveHost(); }
 
@@ -610,7 +643,7 @@ async function resumeHost(saved){
 
 /* Online-Status der Mitspielenden + regelmäßiger Abgleich */
 setInterval(() => {
-  if(!isHost || !S) return;
+  if(!isHost || !S || isLocal) return;
   const now = Date.now(); let changed = false;
   S.players.forEach(p => {
     if(p.id === 'host') return;
@@ -701,7 +734,7 @@ window.addEventListener('hashchange', () => location.reload());
 function setStartMsg(t, busy){
   $('startMsg').textContent = t;
   $('startMsg').style.color = busy ? 'var(--ink)' : 'var(--red)';
-  ['createBtn','joinBtn','pasteJoinBtn','resumeBtn'].forEach(id => $(id).disabled = !!busy);
+  ['createBtn','joinBtn','pasteJoinBtn','resumeBtn','localBtn','resumeLocalBtn'].forEach(id => $(id).disabled = !!busy);
 }
 function failStart(t){
   clearTimeout(joinTimer); clearInterval(joinRetry);
@@ -729,7 +762,7 @@ async function initStart(){
     // Gastgeber hat die Seite neu geladen
     const info = await keyInfo(urlKey);
     $('resumeBtn').textContent = '▶ Mein Spiel fortsetzen (Raum ' + info.code + ')';
-    $('resumeBox').hidden = false;
+    $('resumeBox').hidden = false; $('resumeBtn').hidden = false;
   } else if(urlKey){
     const info = await keyInfo(urlKey);
     $('createBox').hidden = true; $('joinBtn').hidden = false; $('otherBtn').hidden = false;
@@ -743,7 +776,7 @@ async function initStart(){
     if(savedHost){
       const info = await keyInfo(savedHost.key);
       $('resumeBtn').textContent = '▶ Mein Spiel fortsetzen (Raum ' + info.code + ')';
-      $('resumeBox').hidden = false;
+      $('resumeBox').hidden = false; $('resumeBtn').hidden = false;
     }
   }
 }
@@ -812,7 +845,7 @@ function renderLobby(){
 /* =========================================================
    12. ANZEIGE IM SPIEL
    ========================================================= */
-function show(name){ ['start','lobby','game'].forEach(s => $(s).hidden = s !== name); }
+function show(name){ ['start','lobby','local','game'].forEach(s => $(s).hidden = s !== name); }
 
 const PIPS = {
   1:[[50,50]], 2:[[28,28],[72,72]], 3:[[28,28],[50,50],[72,72]],
@@ -926,8 +959,8 @@ function renderShakeBtn(){
 function handleEv(ev){
   switch(ev.type){
     case 'roll':
-      snd.roll(); startRollAnim(ev.held);
-      if(ev.kn) setTimeout(() => { snd.fanfare(); toast('🎉 KNIFFEL! 🎉', true); }, 700);
+      snd.roll(ev.held ? ev.held.filter(h => !h).length : 5); startRollAnim(ev.held);
+      if(ev.kn) setTimeout(() => { snd.fanfare(); toast('🎉 KNIFFEL! 🎉', true); }, 1200);   // erst wenn die Würfel liegen
       break;
     case 'score':
       snd.score();
@@ -942,6 +975,7 @@ function handleEv(ev){
 
 function renderAll(){
   if(!S) return;
+  if(isLocal) myId = (S.phase === 'playing' && curPlayer()) ? curPlayer().id : null;   // Block der Person am Zug
   $('roomTag').textContent = code ? 'Raum ' + code : '';
   if(lastEvN === -1) lastEvN = S.ev.n;
   else if(S.ev.n !== lastEvN){ lastEvN = S.ev.n; handleEv(S.ev); }
@@ -956,7 +990,7 @@ function renderAll(){
   }
   if(S.phase === 'lobby'){ show('lobby'); renderLobby(); $('panel').hidden = true; $('endOv').hidden = true; setPanelH(0); return; }
   show('game');
-  renderStrip(); renderLive(); renderBlock(); renderPanel(); renderEnd();
+  renderStrip(); renderLive(); renderBlock(); renderPanel(); renderEnd(); renderHand();
 }
 
 function renderStrip(){
@@ -964,7 +998,7 @@ function renderStrip(){
   $('strip').innerHTML = S.players.map(p => {
     const isCur = cur && cur.id === p.id;
     return '<div class="chip' + (isCur ? ' cur' : '') + (!p.online || p.gone ? ' off' : '') + '">' +
-      '<div class="n">' + (isCur ? '🎲 ' : '') + esc(p.name) + (p.id === myId ? ' (du)' : '') +
+      '<div class="n">' + (isCur ? '🎲 ' : '') + esc(p.name) + (p.id === myId && !isLocal ? ' (du)' : '') +
       (!p.online ? ' 📵' : '') + (p.gone ? ' (raus)' : '') + '</div>' +
       '<div class="p">' + totals(p.scores).total + '</div></div>';
   }).join('');
@@ -976,7 +1010,7 @@ function renderLive(){
   const cur = curPlayer(); if(!cur) return;
   if(cur.id === myId){
     mine.hidden = false;
-    mine.innerHTML = 'Du bist dran! 🎲<small>' + (S.rolls === 0 ? (shakeActive() ? 'Becher antippen oder Handy schütteln' : 'Tippe unten auf den Becher') : 'Wurf ' + S.rolls + ' von 3') + '</small>';
+    mine.innerHTML = (isLocal ? esc(cur.name) + ' ist dran! 🎲' : 'Du bist dran! 🎲') + '<small>' + (S.rolls === 0 ? (shakeActive() ? 'Becher antippen oder Handy schütteln' : 'Tippe unten auf den Becher') : 'Wurf ' + S.rolls + ' von 3') + '</small>';
     return;
   }
   other.hidden = false;
@@ -986,8 +1020,8 @@ function renderLive(){
 }
 function renderBlock(){
   const me = S.players.find(p => p.id === myId);
-  if(!me){ $('blockTitle').textContent = 'Du schaust zu'; $('block').innerHTML = ''; return; }
-  $('blockTitle').textContent = 'Mein Block – ' + me.name;
+  if(!me){ $('blockTitle').textContent = isLocal ? '' : 'Du schaust zu'; $('block').innerHTML = ''; return; }
+  $('blockTitle').textContent = (isLocal ? 'Block von ' : 'Mein Block – ') + me.name;
   const can = isMyTurn() && S.rolls > 0 && !animTimer;
   const sc = me.scores, t = totals(sc);
   const row = c => {
@@ -1032,11 +1066,63 @@ function renderEnd(){
   const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r + '.';
   ov.innerHTML = '<div class="endBox"><h1>🏆 ' + winners.join(' & ') + (winners.length > 1 ? ' gewinnen!' : ' gewinnt!') + '</h1>' +
     list.map(x => '<div class="rank' + (x.r === 1 ? ' first' : '') + '"><span class="m">' + medal(x.r) + '</span>' +
-      '<span class="nm">' + esc(x.p.name) + (x.p.id === myId ? ' (du)' : '') + '</span><span class="pt">' + x.t + '</span></div>').join('') +
+      '<span class="nm">' + esc(x.p.name) + (x.p.id === myId && !isLocal ? ' (du)' : '') + '</span><span class="pt">' + x.t + '</span></div>').join('') +
     '<button class="btn primary" data-act="newRound">🎲 Neue Runde</button>' +
-    '<button class="btn" data-act="hideEnd">Meinen Block ansehen</button></div>';
+    (isLocal ? '<button class="btn" data-act="menu">📋 Zurück zum Startbildschirm</button></div>'
+             : '<button class="btn" data-act="hideEnd">Meinen Block ansehen</button></div>');
   ov.hidden = false;
 }
+
+/* =========================================================
+   12b. ALLE AN EINEM HANDY (ohne Internet)
+   ========================================================= */
+function renderHand(){
+  const ov = $('handOv');
+  if(!isLocal || S.phase !== 'playing' || handTurn === S.turnN || !curPlayer()){ ov.hidden = true; return; }
+  $('handName').textContent = curPlayer().name;
+  ov.hidden = false;
+}
+$('handBtn').onclick = () => { handTurn = S.turnN; renderAll(); };
+
+function startLocal(names){
+  isLocal = true; isHost = true; code = '';
+  S = freshState();
+  names.forEach((n, i) => S.players.push({id:'L' + i, name:n, scores:{}, online:true}));
+  beginRound();
+}
+function renderLocalNames(){
+  let saved = [];
+  try{ saved = JSON.parse(store.get('kniffel-local-names', '[]')) || []; }catch(e){}
+  const own = $('nameIn').value.trim();
+  if(own && !saved.length) saved = [own];
+  $('localNames').innerHTML = [0,1,2,3,4,5].map(i =>
+    '<label for="ln' + i + '">Person ' + (i + 1) + (i > 1 ? ' (wenn dabei)' : '') + '</label>' +
+    '<input id="ln' + i + '" maxlength="14" autocomplete="off" value="' + esc(saved[i] || '') + '">').join('');
+}
+$('localBtn').onclick = () => {
+  if(shake.on) enableMotion();
+  renderLocalNames(); $('localMsg').textContent = ''; show('local'); window.scrollTo(0,0);
+};
+$('localBackBtn').onclick = () => show('start');
+$('localStartBtn').onclick = () => {
+  const raw = [0,1,2,3,4,5].map(i => $('ln' + i).value.trim().slice(0,14)).filter(Boolean);
+  if(raw.length < 2){ $('localMsg').textContent = 'Bitte mindestens zwei Namen eintragen.'; return; }
+  const names = [];
+  raw.forEach(n => { let nm = n, k = 2; while(names.some(x => x.toLowerCase() === nm.toLowerCase())) nm = n.slice(0,12) + ' ' + (k++); names.push(nm); });
+  store.set('kniffel-local-names', JSON.stringify(raw));
+  requestWake();
+  startLocal(names);
+};
+let savedLocal = null;
+try{ savedLocal = JSON.parse(store.get('kniffel-local', 'null')); }catch(e){}
+if(savedLocal && (!savedLocal.S || savedLocal.S.phase === 'ended' || Date.now() - savedLocal.t > 24*3600*1000)) savedLocal = null;
+if(savedLocal && !location.hash){ $('resumeBox').hidden = false; $('resumeLocalBtn').hidden = false; }
+$('resumeLocalBtn').onclick = () => {
+  if(shake.on) enableMotion();
+  requestWake();
+  isLocal = true; isHost = true; code = ''; S = savedLocal.S; handTurn = -1;
+  renderAll();
+};
 
 /* =========================================================
    13. BEDIENUNG
@@ -1052,9 +1138,10 @@ document.addEventListener('click', e => {
   else if(k === 'hideEnd'){ endHidden = true; renderAll(); }
   else if(k === 'newRound') act({t:'newround'});
   else if(k === 'shake') onShakeBtn();
+  else if(k === 'menu'){ store.del('kniffel-local'); location.href = location.pathname; }
 });
 function onRoll(){
-  if(!isMyTurn() || S.rolls >= 3 || animTimer || awaitingRoll || !$('modal').hidden) return;
+  if(!isMyTurn() || S.rolls >= 3 || animTimer || awaitingRoll || !$('modal').hidden || !$('handOv').hidden) return;
   const a = {t:'roll', n:S.rolls, tn:S.turnN};
   if(isHost){ act(a); return; }
   awaitingRoll = true;
